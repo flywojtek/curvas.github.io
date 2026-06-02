@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<title>Curva Braquistócrona</title>
+
+<style>
+/* 🔥 FONDO GENERAL BLANCO */
+body{
+  font-family:sans-serif;
+  background:white;
+  color:black;
+  text-align:center;
+}
+
+/* canvas sigue visible */
+canvas{
+  background:#111827;
+  border:1px solid #334155;
+  display:block;
+  margin:auto;
+}
+
+/* info en negro */
+#info{
+  max-width:700px;
+  margin:auto;
+  text-align:left;
+  font-size:18px;
+  color:black;
+}
+
+/* tabla */
+.row{
+  display:flex;
+  justify-content:space-between;
+  padding:4px 0;
+  font-family:monospace;
+}
+
+.name{
+  width:220px;
+}
+
+.time{
+  width:120px;
+  text-align:right;
+}
+
+button{
+  margin:5px;
+  padding:10px 15px;
+  border:none;
+  cursor:pointer;
+  border-radius:8px;
+  font-weight:bold;
+}
+</style>
+</head>
+
+<body>
+
+<div style="text-align:center; margin-top:10px;">
+  <img src="utp.jpg" style="height:90px;">
+</div>
+
+<h2>Curva Braquistócrona</h2>
+
+<p style="max-width:800px;margin:auto;text-align:justify;color:black;">
+La curva braquistócrona es la trayectoria que permite que un objeto descienda entre dos puntos en el menor tiempo posible bajo la acción de la gravedad. Aunque la línea recta representa la distancia más corta, no es la más rápida, ya que no aprovecha eficientemente la aceleración inicial. En cambio, la braquistócrona desciende más pronunciadamente al inicio, ganando velocidad más rápidamente, lo que le permite llegar primero, seguida generalmente por el arco circular y finalmente la línea recta.
+</p>
+
+<div>
+<button onclick="toggle()">⏯ Play / Pause</button>
+<button onclick="resetSim()">🔄 Reiniciar</button>
+</div>
+
+<canvas id="canvas" width="900" height="500"></canvas>
+
+<div id="info"></div>
+
+<script>
+
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+
+const g = 30;
+
+const P1 = {x:0,y:0};
+const P2 = {x:600,y:350};
+
+const offsetX=80, offsetY=80;
+
+let lastTimestamp=null;
+let running=true;
+
+const curves=[
+{
+name:"Línea recta",
+color:"red",
+f:u=>({
+x:P1.x+(P2.x-P1.x)*u,
+y:P1.y+(P2.y-P1.y)*u
+}),
+state:{u:0,v:0,t:0,finished:false}
+},
+
+{
+name:"Braquistócrona",
+color:"blue",
+isBrach:true,
+
+f:function(u){
+const t = Math.PI * u;
+const R = (P2.y - P1.y) / 2;
+
+let x = R * (t - Math.sin(t));
+let y = R * (1 - Math.cos(t));
+
+const scaleX = (P2.x - P1.x) / (Math.PI * R);
+const scaleY = (P2.y - P1.y) / (2 * R);
+
+x = x * scaleX;
+y = y * scaleY;
+
+return {
+x: P1.x + x,
+y: P1.y + y
+};
+},
+
+state:{u:1e-4,v:0,t:0,finished:false}
+},
+
+{
+name:"Arco circular",
+color:"green",
+f:function(u){
+const A=P1,B=P2;
+const M={x:(A.x+B.x)/2,y:(A.y+B.y)/2};
+const vx=B.x-A.x,vy=B.y-A.y;
+const L=Math.hypot(vx,vy);
+const s=50;
+const R=(L*L)/(8*s)+s/2;
+const d=R-s;
+
+let px=-vy,py=vx;
+const lp=Math.hypot(px,py);
+px/=lp;py/=lp;
+
+const c={x:M.x-d*px,y:M.y-d*py};
+
+const a1=Math.atan2(A.y-c.y,A.x-c.x);
+const a2=Math.atan2(B.y-c.y,B.x-c.x);
+
+let da=a2-a1;
+if(da>Math.PI)da-=2*Math.PI;
+if(da<-Math.PI)da+=2*Math.PI;
+
+const a=a1+u*da;
+
+return{
+x:c.x+R*Math.cos(a),
+y:c.y+R*Math.sin(a)
+};
+},
+state:{u:0,v:0,t:0,finished:false}
+}
+];
+
+// derivada
+function derivative(u,f){
+const h=1e-5;
+let u1=u-h,u2=u+h;
+
+if(u<h){u1=u;u2=u+h;}
+if(u>1-h){u1=u-h;u2=u;}
+
+const p1=f(u1),p2=f(u2);
+
+return{
+dx:(p2.x-p1.x)/(u2-u1),
+dy:(p2.y-p1.y)/(u2-u1)
+};
+}
+
+function drawPath(c){
+ctx.beginPath();
+for(let i=0;i<=100;i++){
+let u=i/100;
+let p=c.f(u);
+ctx.lineTo(p.x+offsetX,p.y+offsetY);
+}
+ctx.strokeStyle=c.color;
+ctx.lineWidth=2;
+ctx.stroke();
+}
+
+function animate(t){
+
+if(!lastTimestamp)lastTimestamp=t;
+let dt=(t-lastTimestamp)/1000;
+lastTimestamp=t;
+
+if(!running){
+requestAnimationFrame(animate);
+return;
+}
+
+ctx.clearRect(0,0,canvas.width,canvas.height);
+
+let winner=null;
+let finishedAll=true;
+
+curves.forEach(c=>{
+
+drawPath(c);
+
+if(!c.state.finished){
+
+finishedAll=false;
+
+let d=derivative(c.state.u,c.f);
+let ds=Math.hypot(d.dx,d.dy);
+let du=c.state.v/ds;
+let a=g*(d.dy)/ds;
+
+c.state.u+=du*dt;
+c.state.v+=a*dt;
+c.state.t+=dt;
+
+if(c.state.u>=1){
+c.state.u=1;
+c.state.finished=true;
+}
+}
+
+// dibujo bola
+let pos=c.f(c.state.u);
+
+ctx.beginPath();
+ctx.arc(pos.x+offsetX,pos.y+offsetY,9,0,Math.PI*2);
+ctx.fillStyle=c.color;
+ctx.fill();
+
+});
+
+// puntos extremos
+ctx.fillStyle="black";
+
+ctx.beginPath();
+ctx.arc(P1.x+offsetX,P1.y+offsetY,6,0,Math.PI*2);
+ctx.fill();
+
+ctx.beginPath();
+ctx.arc(P2.x+offsetX,P2.y+offsetY,6,0,Math.PI*2);
+ctx.fill();
+
+/* 🔥 SOLO MOSTRAR GANADOR AL FINAL */
+let html="<h3>⏱ Tiempos</h3>";
+
+curves.forEach(c=>{
+html+=`
+<div class="row" style="color:${c.color}">
+  <div class="name">${c.name}:</div>
+  <div class="time">${c.state.t.toFixed(2)} s</div>
+</div>
+`;
+});
+
+/* 🚨 NO MOSTRAR GANADOR HASTA QUE TERMINE TODO */
+if(finishedAll){
+let winnerCurve = curves.reduce((a,b)=>a.state.t<b.state.t?a:b);
+html+=`<h2>🏆 Ganadora: ${winnerCurve.name}</h2>`;
+}
+
+document.getElementById("info").innerHTML=html;
+
+requestAnimationFrame(animate);
+}
+
+function toggle(){
+running=!running;
+}
+
+function resetSim(){
+curves.forEach(c=>{
+c.state.u=c.isBrach?1e-4:0;
+c.state.v=0;
+c.state.t=0;
+c.state.finished=false;
+});
+}
+
+requestAnimationFrame(animate);
+
+</script>
+</body>
+</html>
